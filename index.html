@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Kredi / Amortisman Hesaplayıcı</title>
+  <meta name="description" content="Kredi (konut/taşıt/ihtiyaç) amortisman hesaplayıcı: aylık taksit, toplam faiz, erken kapama için ekstra ödemeler (aylık + tek seferlik), erken bitiş tarihi, tablo, grafik ve CSV indirme." />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--accent:#10b981;--muted:#94a3b8;--glass:rgba(255,255,255,0.04)}
+    *{box-sizing:border-box;font-family:Inter,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+    body{margin:0;background:linear-gradient(180deg,#071029 0%, #0b1220 100%);color:#e6eef8;min-height:100vh;padding:28px}
+    .container{max-width:1200px;margin:0 auto}
+    header{display:flex;gap:14px;align-items:center;margin-bottom:16px}
+    h1{font-size:22px;margin:0}
+    .grid{display:grid;grid-template-columns:420px 1fr;gap:18px}
+    .card{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+    input[type=number],input[type=month],select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:var(--glass);color:inherit}
+    .row{display:flex;gap:10px}
+    .row>div{flex:1}
+    button{background:var(--accent);border:none;color:#071029;padding:10px 12px;border-radius:10px;cursor:pointer;font-weight:700}
+    .muted{color:var(--muted);font-size:13px}
+    table{width:100%;border-collapse:collapse;margin-top:12px}
+    th,td{padding:8px;border-bottom:1px solid rgba(255,255,255,0.06);font-size:13px}
+    th{color:var(--muted);text-align:left}
+    td{text-align:right}
+    td:first-child,th:first-child{text-align:left}
+    .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+    .kpi{background:rgba(255,255,255,0.03);padding:12px;border-radius:10px}
+    .kpi .label{font-size:12px;color:var(--muted)}
+    .kpi .value{font-size:18px;font-weight:800}
+    @media(max-width:1000px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <svg width="36" height="36" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <rect x="2" y="2" width="20" height="20" rx="6" fill="#0b1220" stroke="#10b981" stroke-width="1.2" />
+      <path d="M5 15c2-5 6-6 9-6s7 1 8 6" stroke="#10b981" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+    <div>
+      <h1>Kredi / Amortisman Hesaplayıcı</h1>
+      <div class="muted">Aylık taksit, toplam faiz; ekstra ödemelerle erken bitiş. Yıllık tablo, grafik ve CSV.</div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- LEFT: INPUTS -->
+    <section class="card">
+      <h2 style="margin:0 0 8px 0">Girdi</h2>
+      <div class="row">
+        <div>
+          <label for="currency">Para birimi</label>
+          <select id="currency"><option value="EUR">EUR</option><option value="USD">USD</option><option value="TRY">TRY</option></select>
+        </div>
+        <div>
+          <label for="start">Başlangıç (ay)</label>
+          <input id="start" type="month" />
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <div>
+          <label for="principal">Kredi tutarı</label>
+          <input id="principal" type="number" min="0" step="0.01" value="500000" />
+        </div>
+        <div>
+          <label for="rate">Yıllık faiz (%)</label>
+          <input id="rate" type="number" min="0" step="0.01" value="15" />
+        </div>
+        <div>
+          <label for="years">Vade (yıl)</label>
+          <input id="years" type="number" min="1" step="1" value="10" />
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <div>
+          <label for="extraMonthly">Aylık ekstra anapara</label>
+          <input id="extraMonthly" type="number" min="0" step="0.01" value="0" />
+        </div>
+        <div>
+          <label for="lumpAmount">Tek seferlik ekstra</label>
+          <input id="lumpAmount" type="number" min="0" step="0.01" value="0" />
+        </div>
+        <div>
+          <label for="lumpMonth">Tek seferlik tarih</label>
+          <input id="lumpMonth" type="month" />
+        </div>
+      </div>
+
+      <div style="margin-top:14px;display:flex;gap:8px;align-items:center">
+        <button id="run">Hesapla</button>
+        <button id="download" style="background:#0ea5a4">CSV indir</button>
+        <div style="flex:1;text-align:right" class="muted">Son hesaplama: <span id="lastRun">—</span></div>
+      </div>
+
+      <hr style="border:none;border-top:1px solid rgba(255,255,255,0.06);margin:14px 0" />
+      <div class="muted">Standart aylık eşit taksit (annuite) formülü kullanılır. Ekstra ödemeler anaparayı azaltır, vade kısalır.</div>
+    </section>
+
+    <!-- RIGHT: OUTPUTS -->
+    <section class="card">
+      <div class="kpis">
+        <div class="kpi"><div class="label">Aylık taksit (baz)</div><div id="k_payment" class="value">—</div></div>
+        <div class="kpi"><div class="label">Toplam faiz (baz)</div><div id="k_totalInterestBase" class="value">—</div></div>
+        <div class="kpi"><div class="label">Erken bitiş</div><div id="k_payoff" class="value">—</div></div>
+      </div>
+      <div style="height:10px"></div>
+      <div class="kpis">
+        <div class="kpi"><div class="label">Toplam faiz (ekstra ile)</div><div id="k_totalInterestExtra" class="value">—</div></div>
+        <div class="kpi"><div class="label">Faiz tasarrufu</div><div id="k_savings" class="value">—</div></div>
+        <div class="kpi"><div class="label">Kısalan süre</div><div id="k_monthsSaved" class="value">—</div></div>
+      </div>
+      <div style="height:12px"></div>
+      <canvas id="chart" height="280" aria-label="Bakiye grafiği" role="img"></canvas>
+      <div style="max-height:280px;overflow:auto;margin-top:10px">
+        <table id="table"><thead>
+          <tr><th>Tarih</th><th>Taksit</th><th>Faiz</th><th>Anapara</th><th>Ekstra</th><th>Kalan</th></tr>
+        </thead><tbody></tbody></table>
+      </div>
+    </section>
+  </div>
+
+  <div class="card" style="margin-top:18px">
+    <h3 style="margin-top:0">Formüller</h3>
+    <div class="muted">
+      <ul>
+        <li><b>Aylık oran</b> r = yıllık faiz / 12 / 100</li>
+        <li><b>Aylık ödeme</b> M = P * r * (1+r)^n / ((1+r)^n − 1)  (r=0 ise M = P/n)</li>
+        <li><b>Faiz</b> = Kalan anapara × r; <b>Anapara</b> = M − faiz</li>
+        <li><b>Ekstra</b> doğrudan anaparayı azaltır; son taksit ayarlanır</li>
+      </ul>
+    </div>
+    <div class="muted">Yatırım/finansal tavsiye değildir, eğitim amaçlıdır.</div>
+  </div>
+</div>
+
+<script>
+  // -------- Utils --------
+  const $ = id => document.getElementById(id);
+  const fmtC = (n,c) => !isFinite(n)?'—': n.toLocaleString('tr-TR',{style:'currency',currency:c||'EUR',maximumFractionDigits:2});
+  const addMonths = (ym, k) => { // ym: 'YYYY-MM'
+    const [Y,M] = ym.split('-').map(x=>parseInt(x,10));
+    const d = new Date(Date.UTC(Y, M-1 + k, 1));
+    const y = d.getUTCFullYear(); const m = String(d.getUTCMonth()+1).padStart(2,'0');
+    return `${y}-${m}`;
+  };
+  function pmt(P, r, n){ if(n<=0) return 0; if(r===0) return P/n; const g = Math.pow(1+r,n); return P*r*g/(g-1); }
+
+  function buildBaseline(P, r, n, startYM){
+    const M = pmt(P,r,n);
+    let bal = P; const rows=[]; let totalInterest=0;
+    for(let i=1;i<=n;i++){
+      const date = startYM ? addMonths(startYM, i-1) : `Ay ${i}`;
+      const interest = r===0? 0 : bal*r;
+      let principal = M - interest;
+      if(principal>bal){ principal = bal; }
+      bal = Math.max(0, bal - principal);
+      rows.push({i,date,payment:M,interest,principal,extra:0,balance:bal});
+      totalInterest += interest;
+    }
+    return {rows, payment:M, totalInterest};
+  }
+
+  function buildWithExtras(P, r, n, startYM, extras){
+    const M = pmt(P,r,n);
+    let bal = P; const rows=[]; let totalInterest=0; let i=0;
+    while(bal>0 && i< n+600){ // güvenlik sınırı
+      const date = startYM ? addMonths(startYM, i) : `Ay ${i+1}`;
+      const interest = r===0? 0 : bal*r;
+      let principal = Math.min(M - interest, bal);
+      if(principal<0) principal = 0; // uç durum
+      // extras
+      let extra = extras.monthly || 0;
+      if(extras.lumpYM && date===extras.lumpYM){ extra += extras.lump || 0; }
+      if(extra>bal - principal){ extra = Math.max(0, bal - principal); }
+      bal = bal - principal - extra;
+      // Son ay ödemeyi düzelt
+      let payment = M; if(bal<=0){ payment = principal + interest; }
+      rows.push({i:i+1,date,payment,interest,principal,extra,balance:Math.max(0,bal)});
+      totalInterest += interest;
+      i++;
+    }
+    return {rows, payment:M, totalInterest};
+  }
+
+  const chartCtx = document.getElementById('chart').getContext('2d');
+  let chart = new Chart(chartCtx, {type:'line',data:{labels:[],datasets:[
+    {label:'Bakiye (baz)', data:[], borderWidth:2, fill:false, tension:0.2},
+    {label:'Bakiye (ekstra ile)', data:[], borderDash:[6,4], borderWidth:2, fill:false, tension:0.2}
+  ]}, options:{plugins:{legend:{labels:{color:'#e6eef8'}}}, scales:{y:{ticks:{color:'#e6eef8'}}}}});
+
+  function run(){
+    const cur = $("currency").value;
+    const startYM = $("start").value || '';
+    const P = parseFloat($("principal").value)||0;
+    const rY = (parseFloat($("rate").value)||0)/100;
+    const r = rY/12;
+    const n = (parseInt($("years").value)||0)*12;
+    const extraMonthly = parseFloat($("extraMonthly").value)||0;
+    const lump = parseFloat($("lumpAmount").value)||0;
+    const lumpYM = $("lumpMonth").value || '';
+
+    if(P<=0 || n<=0){ alert('Kredi tutarı ve vade > 0 olmalı.'); return; }
+
+    const base = buildBaseline(P,r,n,startYM);
+    const withX = buildWithExtras(P,r,n,startYM,{monthly:extraMonthly,lump:lump,lumpYM:lumpYM});
+
+    // KPIs
+    $("k_payment").textContent = fmtC(base.payment, cur);
+    $("k_totalInterestBase").textContent = fmtC(base.totalInterest, cur);
+    const monthsExtra = withX.rows.length;
+    const payoff = startYM? addMonths(startYM, monthsExtra-1) : (monthsExtra + ' ay');
+    $("k_payoff").textContent = payoff;
+    $("k_totalInterestExtra").textContent = fmtC(withX.totalInterest, cur);
+    const savings = base.totalInterest - withX.totalInterest; $("k_savings").textContent = fmtC(savings, cur);
+    const monthsSaved = base.rows.length - withX.rows.length; $("k_monthsSaved").textContent = (monthsSaved>0? monthsSaved+' ay':'—');
+
+    // Table (with extras schedule)
+    const tb = document.querySelector('#table tbody'); tb.innerHTML='';
+    for(const rrow of withX.rows){
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${rrow.date}</td><td style="text-align:right">${fmtC(rrow.payment,cur)}</td><td>${fmtC(rrow.interest,cur)}</td><td>${fmtC(rrow.principal,cur)}</td><td>${fmtC(rrow.extra,cur)}</td><td>${fmtC(rrow.balance,cur)}</td>`;
+      tb.appendChild(tr);
+    }
+
+    // Chart
+    const labels = [];
+    const baseBal = [];
+    const xBal = [];
+    const L = Math.max(base.rows.length, withX.rows.length);
+    for(let k=0;k<L;k++){
+      const date = startYM? addMonths(startYM,k) : `Ay ${k+1}`;
+      labels.push(date);
+      baseBal.push(base.rows[Math.min(k, base.rows.length-1)]?.balance ?? null);
+      xBal.push(withX.rows[Math.min(k, withX.rows.length-1)]?.balance ?? null);
+    }
+    chart.data.labels = labels;
+    chart.data.datasets[0].data = baseBal.map(v=> v!=null? Number(v.toFixed(2)) : null);
+    chart.data.datasets[1].data = xBal.map(v=> v!=null? Number(v.toFixed(2)) : null);
+    chart.update();
+
+    // CSV
+    const csvHead = 'index,date,payment,interest,principal,extra,balance\n';
+    const csvBody = withX.rows.map(r=>[r.i, r.date, r.payment.toFixed(2), r.interest.toFixed(2), r.principal.toFixed(2), r.extra.toFixed(2), r.balance.toFixed(2)].join(',')).join('\n');
+    window._AMORT_CSV = csvHead + csvBody;
+
+    $("lastRun").textContent = new Date().toLocaleString('tr-TR');
+  }
+
+  $("run").addEventListener('click', run);
+  $("download").addEventListener('click', ()=>{
+    if(!window._AMORT_CSV){ alert('Önce Hesapla butonuna basın.'); return; }
+    const blob = new Blob([window._AMORT_CSV],{type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'amortization_schedule.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  });
+
+  // defaults
+  (function(){
+    const today = new Date();
+    const iso = today.toISOString().slice(0,7); // YYYY-MM
+    $("start").value = iso;
+    run();
+  })();
+</script>
+</body>
+</html>
